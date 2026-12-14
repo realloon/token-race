@@ -1,430 +1,207 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { cachedTokensOf, outputTokensPerSecond } from '@/utils/tokens'
-import type { TestResult } from '@/types'
+import { computed } from 'vue'
+import type { EndpointResult } from '@/core/types'
+import { formatMs, formatRate, truncate } from '@/core/format'
 
-const { result } = defineProps<{ result: TestResult }>()
+const props = defineProps<{ result: EndpointResult }>()
 
-type ResponseView = 'output_text' | 'usage' | 'raw'
+const sample = computed(() => props.result.sample)
 
-const responseView = ref<ResponseView>('usage')
+const state = computed(() => {
+  if (props.result.status === 'cancelled') return 'cancelled'
+  if (props.result.error) return 'bad'
+  const current = sample.value
+  if (!current || current.status === 'running') {
+    return current?.ttftMs == null ? 'waiting' : 'running'
+  }
+  return current.status === 'ok' ? 'ok' : 'bad'
+})
 
-const outputTokenRate = computed(() =>
-  outputTokensPerSecond(result.usage, result.latency, result.timeToFirstToken),
+const totalMs = computed(() =>
+  sample.value && sample.value.status !== 'running'
+    ? sample.value.totalMs
+    : null,
 )
 
-function formatJson(value: unknown) {
-  return JSON.stringify(value, null, 2) ?? ''
-}
+const errorMessage = computed(
+  () => props.result.error ?? sample.value?.error ?? null,
+)
 
-function responseContent() {
-  if (responseView.value === 'output_text') {
-    return result.raw?.output_text ?? result.outputText
+const stateTitle = computed(() => {
+  if (errorMessage.value) return errorMessage.value
+  switch (state.value) {
+    case 'waiting':
+      return 'waiting for first token'
+    case 'running':
+      return 'streaming'
+    case 'bad':
+      return 'error'
+    default:
+      return state.value
   }
-
-  if (responseView.value === 'usage') {
-    return formatJson(result.raw?.usage ?? result.usage ?? null)
-  }
-
-  return formatJson(result.raw)
-}
+})
 </script>
 
 <template>
-  <div class="card" :class="result.status">
-    <div class="card-head">
-      <span class="badge" :class="result.status">
-        {{
-          result.status === 'success'
-            ? 'Success'
-            : result.status === 'running'
-              ? 'Running'
-              : 'Failed'
-        }}
-      </span>
-      <div class="card-text">
-        <span class="name">
-          <a :href="result.provider.url" target="_block">
-            {{ result.provider.name }}
-          </a>
+  <article class="card">
+    <header class="top">
+      <div class="identity">
+        <span class="state" :class="state" :title="stateTitle" />
+        <h3>{{ result.endpoint.name }}</h3>
+        <span
+          v-if="result.endpoint.model"
+          class="model"
+          :title="result.endpoint.model"
+        >
+          {{ result.endpoint.model }}
         </span>
-        <div class="timings">
-          <span v-if="result.timeToFirstToken !== undefined" class="metric">
-            TTFT {{ result.timeToFirstToken.toFixed(0) }} ms
-          </span>
-          <span v-if="outputTokenRate !== undefined" class="metric">
-            {{ outputTokenRate.toFixed(1) }} output tok/s
-          </span>
-          <span class="latency">
-            {{
-              result.status === 'running'
-                ? 'Running…'
-                : `Total ${result.latency.toFixed(0)} ms`
-            }}
-          </span>
-        </div>
       </div>
-      <span class="mode">{{ result.stream ? 'Stream' : 'Complete' }}</span>
+    </header>
+
+    <div class="metrics" :class="{ 'without-ttft': !result.stream }">
+      <span v-if="result.stream" class="metric">
+        <span class="metric-label">TTFT</span>
+        <strong>{{ formatMs(sample?.ttftMs) }}</strong>
+      </span>
+      <span class="metric">
+        <span class="metric-label">Total</span>
+        <strong>{{ formatMs(totalMs) }}</strong>
+      </span>
+      <span class="metric">
+        <span class="metric-label">tok/s</span>
+        <strong>{{ formatRate(sample?.tokensPerSec) }}</strong>
+      </span>
+      <span class="metric">
+        <span class="metric-label">in</span>
+        <strong>{{ sample?.inputTokens ?? '—' }}</strong>
+      </span>
+      <span class="metric">
+        <span class="metric-label">out</span>
+        <strong>{{ sample?.outputTokens ?? '—' }}</strong>
+      </span>
     </div>
-    <div v-if="result.status === 'success'" class="tokens">
-      <span
-        >in: <b>{{ result.usage?.input_tokens ?? '-' }}</b></span
-      >
-      <span
-        >out: <b>{{ result.usage?.output_tokens ?? '-' }}</b></span
-      >
-      <span
-        >cached: <b>{{ cachedTokensOf(result.usage) ?? '-' }}</b></span
-      >
-    </div>
-    <template v-if="result.raw">
-      <button
-        type="button"
-        class="raw-button"
-        :commandfor="`raw-response-${result.provider.id}`"
-        command="show-modal"
-      >
-        View response details
-      </button>
-      <dialog :id="`raw-response-${result.provider.id}`" class="raw-dialog">
-        <header class="raw-dialog-header">
-          <h2 :id="`raw-response-title-${result.provider.id}`">
-            Response details
-          </h2>
-          <form method="dialog">
-            <button type="submit" class="raw-close" value="close">Close</button>
-          </form>
-        </header>
-        <div class="response-content" :class="`view-${responseView}`">
-          <div class="response-switch">
-            <button
-              type="button"
-              :class="{ active: responseView === 'usage' }"
-              @click="responseView = 'usage'"
-            >
-              usage
-            </button>
-            <button
-              type="button"
-              :class="{ active: responseView === 'output_text' }"
-              @click="responseView = 'output_text'"
-            >
-              output_text
-            </button>
-            <button
-              type="button"
-              :class="{ active: responseView === 'raw' }"
-              @click="responseView = 'raw'"
-            >
-              raw
-            </button>
-          </div>
-          <pre>{{ responseContent() }}</pre>
-        </div>
-      </dialog>
-    </template>
-    <pre v-if="result.error" class="error">{{ result.error }}</pre>
-  </div>
+
+    <p v-if="errorMessage" class="result-error">
+      {{ truncate(errorMessage, 300) }}
+    </p>
+  </article>
 </template>
 
 <style scoped>
 .card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-
-  background-color: var(--color-panel);
+  padding: 10px 12px;
   border: 1px solid var(--color-border);
-  border-radius: 10px;
-  padding: 12px;
-
-  &.error {
-    border-color: var(--color-error-bg);
-  }
+  border-radius: 8px;
+  background-color: var(--color-panel);
+  line-height: 1.5;
 }
 
-.card-head {
+.top {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
+  min-width: 0;
 }
 
-.card-text {
+.identity {
   display: flex;
-  align-items: baseline;
-  gap: 16px;
-
-  .name {
-    overflow: hidden;
-    font-weight: 600;
-    font-size: 14px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
-.badge {
-  font-size: 11px;
-  padding: 2px 8px;
-  border-radius: 999px;
-
-  &.success {
-    background-color: var(--color-success-bg);
-    color: var(--color-success);
-  }
-
-  &.error {
-    background-color: var(--color-error-bg);
-    color: var(--color-error);
-  }
-
-  &.running {
-    background-color: var(--color-primary-disabled);
-    color: var(--color-text-secondary);
-  }
+.identity h3 {
+  font-size: 0.875rem;
+  white-space: nowrap;
 }
 
-.mode {
-  margin-left: auto;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background-color: var(--color-page);
-  color: var(--color-text-secondary);
-  font-size: 11px;
-
-  @media (max-width: 560px) {
-    margin-left: 0;
-  }
+.state {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--color-text-muted);
 }
 
-.timings {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  color: var(--color-text-secondary);
-  font-size: 12px;
+.state.ok {
+  background-color: var(--color-success);
+}
+
+.state.bad {
+  background-color: var(--color-danger);
+}
+
+.state.running {
+  background-color: var(--color-output);
+}
+
+.state.waiting {
+  background-color: var(--color-output);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.state.cancelled {
+  background-color: var(--color-text-muted);
+}
+
+.model {
+  max-width: 260px;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: 12ch 13ch 12ch 8ch 9ch;
+  gap: 4px 12px;
+  margin-top: 6px;
+  justify-content: start;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+}
+
+.metrics.without-ttft {
+  grid-template-columns: 13ch 12ch 8ch 9ch;
 }
 
 .metric {
-  color: inherit;
-}
-
-.latency {
-  color: inherit;
-}
-
-.tokens {
   display: flex;
-  gap: 14px;
-  font-size: 12px;
-  color: var(--color-text-secondary);
-
-  b {
-    color: var(--color-text);
-  }
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
 }
 
-pre {
-  margin: 0;
-  padding: 10px;
-  border-radius: 6px;
-  background-color: var(--color-page);
-  font-size: 12px;
+.metric-label {
+  color: var(--color-text-muted);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.metric strong {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.result-error {
+  margin-top: 6px;
+  color: var(--color-danger);
   font-family: var(--mono);
-  line-height: 1.5;
-  text-wrap-mode: nowrap;
-  overflow-x: auto;
-
-  &.error {
-    color: var(--color-error);
-  }
-}
-
-.raw-button {
-  align-self: start;
-  color: var(--color-text-muted);
-  background-color: transparent;
-
-  font-size: 12px;
-
-  padding: unset;
-  border: unset;
-  cursor: pointer;
-  transition: 0.2s;
-
-  &:hover {
-    color: var(--color-text);
-  }
-}
-
-.raw-dialog {
-  position: fixed;
-  inset: 0;
-  width: min(900px, calc(100vw - 32px));
-  max-width: none;
-  height: min(80dvh, 720px);
-  max-height: none;
-  box-sizing: border-box;
-  margin: auto;
-  padding: 0;
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
-  background-color: var(--color-panel);
-  color: var(--color-text);
-  opacity: 0;
-  transform: scale(0.98);
-  box-shadow: 0 24px 80px rgb(0 0 0 / 36%);
-  transition:
-    opacity 0.2s ease,
-    transform 0.2s ease,
-    display 0.2s allow-discrete,
-    overlay 0.2s allow-discrete;
-
-  &[open] {
-    display: flex;
-    flex-direction: column;
-    opacity: 1;
-    transform: scale(1);
-  }
-
-  &::backdrop {
-    background-color: rgb(0 0 0 / 0%);
-    transition:
-      background-color 0.2s ease,
-      display 0.2s allow-discrete,
-      overlay 0.2s allow-discrete;
-  }
-
-  &[open]::backdrop {
-    background-color: rgb(0 0 0 / 64%);
-  }
-}
-
-.response-content {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px;
-
-  &.view-output_text .response-switch::before {
-    transform: translateX(calc(100% + 2px));
-  }
-
-  &.view-raw .response-switch::before {
-    transform: translateX(calc(200% + 4px));
-  }
-
-  pre {
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
-    padding: 16px;
-    border-radius: 6px;
-  }
-
-  &.view-output_text > pre {
-    text-wrap-mode: wrap;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    overflow-x: hidden;
-  }
-}
-
-.response-switch {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 2px;
-  flex-shrink: 0;
-  padding: 3px;
-  border: 1px solid var(--color-border);
-  border-radius: 7px;
-  background-color: var(--color-page);
-
-  &::before {
-    position: absolute;
-    z-index: 0;
-    top: 3px;
-    bottom: 3px;
-    left: 3px;
-    width: calc(33.333% - 4px);
-    border-radius: 5px;
-    background-color: var(--color-primary-subtle);
-    content: '';
-    pointer-events: none;
-    transition: 0.2s;
-  }
-
-  button {
-    position: relative;
-    z-index: 1;
-    min-width: 0;
-    padding: 5px 8px;
-    border: none;
-    border-radius: 5px;
-    background-color: transparent;
-    color: var(--color-text-secondary);
-    cursor: pointer;
-    font-size: 12px;
-    transition: 0.2s;
-
-    &.active {
-      color: var(--color-text);
-    }
-  }
-}
-
-@starting-style {
-  .raw-dialog[open] {
-    opacity: 0;
-    transform: scale(0.98);
-  }
-
-  .raw-dialog[open]::backdrop {
-    background-color: rgb(0 0 0 / 0%);
-  }
-}
-
-.raw-dialog-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-shrink: 0;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--color-border);
-
-  h2 {
-    margin: 0;
-    font-size: 15px;
-  }
-
-  form {
-    margin: 0;
-  }
-}
-
-.raw-close {
-  padding: 0;
-  border: none;
-  background-color: none;
-  color: var(--color-text-muted);
-  cursor: pointer;
-  font-size: 12px;
-  transition: 0.2s;
-
-  &:hover {
-    color: var(--color-text);
-  }
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 640px) {
-  .raw-dialog {
-    width: calc(100vw - 20px);
-    height: calc(100dvh - 20px);
+  .metrics,
+  .metrics.without-ttft {
+    grid-template-columns: repeat(2, 13ch);
+  }
+
+  .model {
+    max-width: 150px;
   }
 }
 </style>

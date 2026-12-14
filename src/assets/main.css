@@ -1,6 +1,5 @@
 :root {
   --sans: 'PT Sans', system-ui, sans-serif;
-  --serif: 'PT Serif', serif;
   --mono: 'PT Mono', monospace;
 
   --color-page: light-dark(#f5f5f3, #151515);
@@ -12,19 +11,17 @@
   --color-primary: light-dark(#1f1f1f, #fafafa);
   --color-primary-subtle: light-dark(#e7e7e4, #2a2a2a);
   --color-primary-foreground: light-dark(#ffffff, #151515);
-  --color-primary-disabled: light-dark(#d2d2ce, #3a3a3a);
   --color-primary-focus: light-dark(#1f1f1f2e, #fafafa1f);
   --color-danger: light-dark(#b42318, #f87171);
   --color-danger-bg: light-dark(#fde8e7, #3a1d24);
   --color-success: light-dark(#18794e, #4ade80);
   --color-success-bg: light-dark(#e5f6ed, #14532d);
-  --color-error: light-dark(#b42318, #fca5a5);
-  --color-error-bg: light-dark(#fde8e7, #7f1d1d);
   --color-output: light-dark(#0369a1, #7dd3fc);
 }
 
 :root {
   color-scheme: light dark;
+  scrollbar-gutter: stable both-edges;
   color: var(--color-text);
   background-color: var(--color-page);
 
@@ -38,6 +35,7 @@
 
 #app {
   max-width: 960px;
+  margin-inline: auto;
   padding: 24px 32px;
 }
 
@@ -45,16 +43,10 @@ body {
   margin: unset;
 }
 
-a {
-  color: inherit;
-  text-decoration: unset;
-}
-
 button {
   font: inherit;
   font-size: 0.75rem;
   font-weight: bold;
-  line-height: 1;
 
   &:not(:disabled) {
     cursor: pointer;
@@ -64,10 +56,82 @@ button {
 h1,
 h2,
 h3,
-h4,
-h5,
-h6,
 p {
   font-size: 1rem;
   margin-block: unset;
+}
+
+.control {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background-color: var(--color-panel);
+  color: inherit;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  outline: none;
+  transition: 0.2s;
+}
+
+.control:focus {
+  border-color: var(--color-text-muted);
+  box-shadow: 0 0 0 3px var(--color-primary-focus);
+}
+
+.control::placeholder {
+  color: var(--color-text-muted);
+}
+
+textarea.control {
+  resize: vertical;
+}
+
+.btn {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background-color: transparent;
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition: 0.2s;
+}
+
+.btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.btn-primary {
+  background-color: var(--color-primary);
+  color: var(--color-primary-foreground);
+}
+
+.btn-primary:hover:not(:disabled) {
+  opacity: 0.85;
+}
+
+.btn-ghost {
+  border-color: var(--color-border);
+  color: var(--color-text-secondary);
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background-color: var(--color-primary-subtle);
+  color: var(--color-text);
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
 }
